@@ -25,10 +25,10 @@ import { cn } from '@/lib/utils';
 type PayMethod = 'cash' | 'wechat' | 'alipay' | 'card' | 'stored';
 
 const levelMap: Record<string, { label: string; color: string; discount: number }> = {
-  platinum: { label: '铂金会员', color: 'bg-purple-100 text-purple-700', discount: 0.85 },
-  gold: { label: '黄金会员', color: 'bg-yellow-100 text-yellow-700', discount: 0.9 },
-  silver: { label: '白银会员', color: 'bg-gray-100 text-gray-700', discount: 0.95 },
-  normal: { label: '普通会员', color: 'bg-bg-warm text-ink-secondary', discount: 1 },
+  PLATINUM: { label: '铂金会员', color: 'bg-purple-100 text-purple-700', discount: 0.85 },
+  GOLD: { label: '黄金会员', color: 'bg-yellow-100 text-yellow-700', discount: 0.9 },
+  SILVER: { label: '白银会员', color: 'bg-gray-100 text-gray-700', discount: 0.95 },
+  BRONZE: { label: '青铜会员', color: 'bg-orange-100 text-orange-700', discount: 0.98 },
 };
 
 const payMethods: Array<{
@@ -480,7 +480,7 @@ export default function Checkout() {
                 {memberDiscount > 0 && (
                   <div className="flex justify-between text-sm">
                     <span className="text-ink-secondary">
-                      会员折扣 ({levelMap[currentMember?.level ?? 'normal']?.label})
+                      会员折扣 ({levelMap[currentMember?.level]?.label || currentMember?.level})
                     </span>
                     <span className="text-success">-¥{memberDiscount.toFixed(2)}</span>
                   </div>

@@ -46,7 +46,7 @@ export interface Supplier {
 export interface StockMovement {
   id: string;
   bookId: string;
-  type: 'in' | 'out' | 'adjust' | 'return';
+  type: 'in' | 'out' | 'adjust' | 'return' | 'damage';
   quantity: number;
   reason?: string;
   operatorId: string;
@@ -231,6 +231,7 @@ interface AppState {
   addMemberPoints: (id: string, points: number, source: string) => void;
   addStoredValue: (id: string, amount: number) => void;
   addOrder: (order: Omit<Order, 'id' | 'createdAt'>) => void;
+  updateOrder: (id: string, data: Partial<Order>) => void;
   addCoupon: (coupon: Omit<Coupon, 'id'>) => void;
   useCoupon: (couponId: string) => void;
   addBorrowRecord: (record: Omit<BorrowRecord, 'id'>) => void;
@@ -425,9 +426,10 @@ export const useStore = create<AppState>()(
         if (bookIndex !== -1) {
           const book = { ...books[bookIndex] };
           switch (movement.type) {
-            case 'in': book.stock += movement.quantity; break;
+            case 'in':
+            case 'return': book.stock += movement.quantity; break;
             case 'out':
-            case 'return': book.stock -= movement.quantity; break;
+            case 'damage': book.stock -= movement.quantity; break;
             case 'adjust': book.stock = movement.quantity; break;
           }
           books[bookIndex] = book;
@@ -474,6 +476,9 @@ export const useStore = create<AppState>()(
 
       addOrder: (order) => set((state) => ({
         orders: [{ ...order, id: Date.now().toString(), createdAt: new Date().toISOString() }, ...state.orders]
+      })),
+      updateOrder: (id, data) => set((state) => ({
+        orders: state.orders.map((o) => o.id === id ? { ...o, ...data } : o)
       })),
 
       addCoupon: (coupon) => set((state) => ({

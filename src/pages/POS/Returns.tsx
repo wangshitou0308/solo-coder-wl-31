@@ -31,11 +31,11 @@ const returnReasons = [
 ];
 
 const payMethodLabels: Record<string, { label: string; icon: typeof Banknote; color: string }> = {
-  cash: { label: '现金', icon: Banknote, color: 'text-green-600 bg-green-50' },
-  wechat: { label: '微信支付', icon: Smartphone, color: 'text-emerald-600 bg-emerald-50' },
-  alipay: { label: '支付宝', icon: CreditCard, color: 'text-blue-600 bg-blue-50' },
-  card: { label: '银行卡', icon: Landmark, color: 'text-indigo-600 bg-indigo-50' },
-  stored: { label: '储值卡', icon: Wallet, color: 'text-amber-600 bg-amber-50' },
+  CASH: { label: '现金', icon: Banknote, color: 'text-green-600 bg-green-50' },
+  WECHAT: { label: '微信支付', icon: Smartphone, color: 'text-emerald-600 bg-emerald-50' },
+  ALIPAY: { label: '支付宝', icon: CreditCard, color: 'text-blue-600 bg-blue-50' },
+  CARD: { label: '银行卡', icon: Landmark, color: 'text-indigo-600 bg-indigo-50' },
+  STORED: { label: '储值卡', icon: Wallet, color: 'text-amber-600 bg-amber-50' },
 };
 
 interface ReturnItem {
@@ -47,7 +47,7 @@ interface ReturnItem {
 }
 
 export default function Returns() {
-  const { orders, books, updateBook, addStockMovement } = useStore();
+  const { orders, books, addStockMovement, updateOrder } = useStore();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [returnItems, setReturnItems] = useState<ReturnItem[]>([]);
@@ -109,19 +109,22 @@ export default function Returns() {
 
     returnItems.forEach((item) => {
       if (item.returnQty > 0) {
-        const book = books.find((b) => b.id === item.bookId);
-        if (book) {
-          updateBook(book.id, { stock: book.stock + item.returnQty });
-          addStockMovement({
-            bookId: book.id,
-            type: 'return',
-            quantity: item.returnQty,
-            reason: `退货: ${returnReasons.find((r) => r.id === returnReason)?.label}`,
-            operatorId: '1',
-            operatorName: '管理员',
-          });
-        }
+        addStockMovement({
+          bookId: item.bookId,
+          type: 'return',
+          quantity: item.returnQty,
+          reason: `退货: ${returnReasons.find((r) => r.id === returnReason)?.label}`,
+          operatorId: '1',
+          operatorName: '管理员',
+        });
       }
+    });
+
+    const allReturned = returnItems.every(
+      (item) => item.returnQty >= item.originalQty
+    );
+    updateOrder(selectedOrder.id, {
+      status: allReturned ? 'REFUNDED' : 'PARTIAL_REFUNDED',
     });
 
     setShowSuccess(true);

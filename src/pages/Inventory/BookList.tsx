@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Search,
   Filter,
@@ -21,6 +22,7 @@ type StockStatus = 'all' | 'normal' | 'low' | 'out';
 
 export default function BookList() {
   const { books, categories } = useStore();
+  const navigate = useNavigate();
 
   const [searchKeyword, setSearchKeyword] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -100,7 +102,7 @@ export default function BookList() {
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <button className="btn-secondary">
+          <button className="btn-secondary" onClick={() => navigate('/inventory/scan')}>
             <ScanLine className="w-4 h-4" />
             扫码入库
           </button>
