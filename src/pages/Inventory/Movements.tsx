@@ -5,92 +5,46 @@ import {
   Calendar,
   ArrowDownCircle,
   ArrowUpCircle,
-  RotateCcw,
-  AlertTriangle,
   BookOpen,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
-import { useStore } from '@/store';
+import {
+  useStore,
+  STOCK_MOVEMENT_TYPE_LABELS,
+  STOCK_MOVEMENT_TYPE_CATEGORY,
+} from '@/store';
 import { cn } from '@/lib/utils';
-import type { StockMovement } from '@/store';
+import type { StockMovement, StockMovementType } from '@/store';
 
-type MovementTypeFilter = 'all' | 'in' | 'out' | 'return' | 'adjust';
+type MovementCategoryFilter = 'all' | 'in' | 'out';
 
-const mockMovements: StockMovement[] = [
-  {
-    id: 'm1',
-    bookId: '1',
-    type: 'in',
-    quantity: 20,
-    reason: '采购入库 - 供应商: 博库图书',
-    operatorId: '1',
-    operatorName: '王店长',
-    createdAt: '2024-12-10T09:30:00.000Z',
-  },
-  {
-    id: 'm2',
-    bookId: '2',
-    type: 'out',
-    quantity: 2,
-    reason: '销售出库 - 订单: ORD20241210001',
-    operatorId: '1',
-    operatorName: '李店员',
-    createdAt: '2024-12-10T14:20:00.000Z',
-  },
-  {
-    id: 'm3',
-    bookId: '3',
-    type: 'adjust',
-    quantity: 2,
-    reason: '盘点调整 - 原库存5, 实盘2',
-    operatorId: '1',
-    operatorName: '王店长',
-    createdAt: '2024-12-09T16:45:00.000Z',
-  },
-  {
-    id: 'm4',
-    bookId: '1',
-    type: 'return',
-    quantity: 1,
-    reason: '顾客退货 - 书角磨损',
-    operatorId: '1',
-    operatorName: '李店员',
-    createdAt: '2024-12-09T11:15:00.000Z',
-  },
-  {
-    id: 'm5',
-    bookId: '2',
-    type: 'in',
-    quantity: 15,
-    reason: '采购入库 - 供应商: 新华书店',
-    operatorId: '1',
-    operatorName: '王店长',
-    createdAt: '2024-12-08T10:00:00.000Z',
-  },
+const ALL_TYPES: StockMovementType[] = [
+  'purchase_in',
+  'return_in',
+  'sales_out',
+  'damage_out',
+  'return_out',
+  'transfer_out',
+  'adjust_in',
+  'adjust_out',
 ];
 
 export default function Movements() {
   const { books, stockMovements } = useStore();
 
-  const allMovements = useMemo(() => {
-    if (stockMovements.length === 0) return mockMovements;
-    return [...stockMovements, ...mockMovements];
-  }, [stockMovements]);
-
   const [searchKeyword, setSearchKeyword] = useState('');
-  const [typeFilter, setTypeFilter] = useState<MovementTypeFilter>('all');
+  const [categoryFilter, setCategoryFilter] = useState<MovementCategoryFilter>('all');
+  const [specificTypeFilter, setSpecificTypeFilter] = useState<StockMovementType | ''>('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 10;
 
-  const getBookInfo = (bookId: string) => {
-    return books.find((b) => b.id === bookId);
-  };
+  const getBookInfo = (bookId: string) => books.find((b) => b.id === bookId);
 
   const filteredMovements = useMemo(() => {
-    return allMovements
+    return stockMovements
       .filter((m) => {
         const book = getBookInfo(m.bookId);
         const matchSearch =
@@ -99,21 +53,19 @@ export default function Movements() {
             (book.title.toLowerCase().includes(searchKeyword.toLowerCase()) ||
               book.isbn.includes(searchKeyword)));
 
-        const matchType = typeFilter === 'all' || m.type === typeFilter;
+        const category = STOCK_MOVEMENT_TYPE_CATEGORY[m.type];
+        const matchCategory = categoryFilter === 'all' || category === categoryFilter;
+        const matchSpecificType = specificTypeFilter === '' || m.type === specificTypeFilter;
 
         let matchDate = true;
         const movementDate = new Date(m.createdAt).toISOString().split('T')[0];
-        if (startDate) {
-          matchDate = matchDate && movementDate >= startDate;
-        }
-        if (endDate) {
-          matchDate = matchDate && movementDate <= endDate;
-        }
+        if (startDate) matchDate = matchDate && movementDate >= startDate;
+        if (endDate) matchDate = matchDate && movementDate <= endDate;
 
-        return matchSearch && matchType && matchDate;
+        return matchSearch && matchCategory && matchSpecificType && matchDate;
       })
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [allMovements, searchKeyword, typeFilter, startDate, endDate]);
+  }, [stockMovements, searchKeyword, categoryFilter, specificTypeFilter, startDate, endDate, books]);
 
   const totalPages = Math.ceil(filteredMovements.length / pageSize);
   const paginatedMovements = filteredMovements.slice(
@@ -122,59 +74,40 @@ export default function Movements() {
   );
 
   const getTypeBadge = (type: StockMovement['type']) => {
-    switch (type) {
-      case 'in':
-        return (
-          <span className="badge bg-success/10 text-success border border-success/20">
-            <ArrowDownCircle className="w-3 h-3 mr-1" />
-            入库
-          </span>
-        );
-      case 'out':
-        return (
-          <span className="badge bg-primary/10 text-primary border border-primary/20">
-            <ArrowUpCircle className="w-3 h-3 mr-1" />
-            出库
-          </span>
-        );
-      case 'return':
-        return (
-          <span className="badge bg-warning/10 text-warning border border-warning/20">
-            <RotateCcw className="w-3 h-3 mr-1" />
-            退货
-          </span>
-        );
-      case 'adjust':
-        return (
-          <span className="badge bg-danger/10 text-danger border border-danger/20">
-            <AlertTriangle className="w-3 h-3 mr-1" />
-            报损
-          </span>
-        );
-    }
+    const category = STOCK_MOVEMENT_TYPE_CATEGORY[type];
+    const isIn = category === 'in';
+    return (
+      <span
+        className={cn(
+          'badge inline-flex items-center gap-1',
+          isIn
+            ? 'bg-success/10 text-success border border-success/20'
+            : 'bg-primary/10 text-primary border border-primary/20'
+        )}
+      >
+        {isIn ? (
+          <ArrowDownCircle className="w-3 h-3" />
+        ) : (
+          <ArrowUpCircle className="w-3 h-3" />
+        )}
+        {STOCK_MOVEMENT_TYPE_LABELS[type]}
+      </span>
+    );
   };
 
-  const getStockBefore = (movement: StockMovement) => {
-    const book = getBookInfo(movement.bookId);
-    if (!book) return 0;
-    switch (movement.type) {
-      case 'in':
-        return Math.max(0, book.stock - movement.quantity);
-      case 'out':
-      case 'return':
-        return book.stock + movement.quantity;
-      case 'adjust':
-        return book.stock + 3;
-      default:
-        return book.stock;
-    }
-  };
-
-  const getStockAfter = (movement: StockMovement) => {
-    const book = getBookInfo(movement.bookId);
-    if (!book) return 0;
-    return book.stock;
-  };
+  const stats = useMemo(() => {
+    const inCount = stockMovements.filter(
+      (m) => STOCK_MOVEMENT_TYPE_CATEGORY[m.type] === 'in'
+    ).length;
+    const outCount = stockMovements.filter(
+      (m) => STOCK_MOVEMENT_TYPE_CATEGORY[m.type] === 'out'
+    ).length;
+    const salesCount = stockMovements.filter((m) => m.type === 'sales_out').length;
+    const adjustCount = stockMovements.filter(
+      (m) => m.type === 'adjust_in' || m.type === 'adjust_out'
+    ).length;
+    return { inCount, outCount, salesCount, adjustCount };
+  }, [stockMovements]);
 
   const formatDateTime = (iso: string) => {
     const d = new Date(iso);
@@ -214,20 +147,38 @@ export default function Movements() {
           <div className="flex items-center gap-2">
             <Filter className="w-4 h-4 text-ink-muted" />
             <select
-              className="input w-auto min-w-[140px]"
-              value={typeFilter}
+              className="input w-auto min-w-[120px]"
+              value={categoryFilter}
               onChange={(e) => {
-                setTypeFilter(e.target.value as MovementTypeFilter);
+                setCategoryFilter(e.target.value as MovementCategoryFilter);
+                setSpecificTypeFilter('');
                 setCurrentPage(1);
               }}
             >
-              <option value="all">全部类型</option>
+              <option value="all">全部类别</option>
               <option value="in">入库</option>
               <option value="out">出库</option>
-              <option value="return">退货</option>
-              <option value="adjust">报损</option>
             </select>
           </div>
+          <select
+            className="input w-auto min-w-[160px]"
+            value={specificTypeFilter}
+            onChange={(e) => {
+              setSpecificTypeFilter(e.target.value as StockMovementType | '');
+              setCurrentPage(1);
+            }}
+          >
+            <option value="">全部操作类型</option>
+            {ALL_TYPES.filter(
+              (t) =>
+                categoryFilter === 'all' ||
+                STOCK_MOVEMENT_TYPE_CATEGORY[t] === categoryFilter
+            ).map((t) => (
+              <option key={t} value={t}>
+                {STOCK_MOVEMENT_TYPE_LABELS[t]}
+              </option>
+            ))}
+          </select>
           <div className="flex items-center gap-2">
             <Calendar className="w-4 h-4 text-ink-muted" />
             <input
@@ -255,30 +206,10 @@ export default function Movements() {
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          {
-            label: '入库次数',
-            value: allMovements.filter((m) => m.type === 'in').length,
-            color: 'success',
-            icon: ArrowDownCircle,
-          },
-          {
-            label: '出库次数',
-            value: allMovements.filter((m) => m.type === 'out').length,
-            color: 'primary',
-            icon: ArrowUpCircle,
-          },
-          {
-            label: '退货次数',
-            value: allMovements.filter((m) => m.type === 'return').length,
-            color: 'warning',
-            icon: RotateCcw,
-          },
-          {
-            label: '报损次数',
-            value: allMovements.filter((m) => m.type === 'adjust').length,
-            color: 'danger',
-            icon: AlertTriangle,
-          },
+          { label: '入库次数', value: stats.inCount, color: 'success', icon: ArrowDownCircle },
+          { label: '出库次数', value: stats.outCount, color: 'primary', icon: ArrowUpCircle },
+          { label: '销售出库', value: stats.salesCount, color: 'success', icon: ArrowUpCircle },
+          { label: '盘点调整', value: stats.adjustCount, color: 'warning', icon: ArrowUpCircle },
         ].map((stat) => {
           const Icon = stat.icon;
           return (
@@ -367,22 +298,20 @@ export default function Movements() {
                         <span
                           className={cn(
                             'font-semibold',
-                            movement.type === 'in'
+                            STOCK_MOVEMENT_TYPE_CATEGORY[movement.type] === 'in'
                               ? 'text-success'
-                              : movement.type === 'out' || movement.type === 'return'
-                              ? 'text-danger'
-                              : 'text-warning'
+                              : 'text-danger'
                           )}
                         >
-                          {movement.type === 'in' ? '+' : '-'}
+                          {STOCK_MOVEMENT_TYPE_CATEGORY[movement.type] === 'in' ? '+' : '-'}
                           {movement.quantity}
                         </span>
                       </td>
                       <td className="td text-center text-ink-secondary">
-                        {getStockBefore(movement)}
+                        {movement.stockBefore}
                       </td>
                       <td className="td text-center font-medium text-ink-primary">
-                        {getStockAfter(movement)}
+                        {movement.stockAfter}
                       </td>
                       <td className="td text-ink-secondary">{movement.operatorName}</td>
                       <td className="td text-ink-muted text-sm max-w-[200px] truncate">

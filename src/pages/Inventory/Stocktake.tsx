@@ -8,63 +8,29 @@ import {
   Clock,
   AlertTriangle,
   BookOpen,
-  Minus,
   ArrowRightLeft,
   FileText,
   Trash2,
   ChevronRight,
+  Download,
+  AlertCircle,
 } from 'lucide-react';
-import { useStore } from '@/store';
+import { useStore, type StocktakeOrder, STOCK_MOVEMENT_TYPE_LABELS } from '@/store';
 import { cn } from '@/lib/utils';
 
-interface StocktakeItem {
-  bookId: string;
-  expectedQty: number;
-  actualQty: number;
-}
-
-interface StocktakeOrder {
-  id: string;
-  name: string;
-  status: 'in_progress' | 'completed';
-  createdAt: string;
-  completedAt?: string;
-  items: StocktakeItem[];
-  operatorName: string;
-}
-
-const initialOrders: StocktakeOrder[] = [
-  {
-    id: 'st1',
-    name: '2024年12月月末盘点',
-    status: 'in_progress',
-    createdAt: '2024-12-08T09:00:00.000Z',
-    operatorName: '王店长',
-    items: [
-      { bookId: '1', expectedQty: 25, actualQty: 23 },
-      { bookId: '2', expectedQty: 18, actualQty: 18 },
-    ],
-  },
-  {
-    id: 'st2',
-    name: '2024年11月月末盘点',
-    status: 'completed',
-    createdAt: '2024-11-28T09:00:00.000Z',
-    completedAt: '2024-11-30T18:00:00.000Z',
-    operatorName: '王店长',
-    items: [
-      { bookId: '1', expectedQty: 30, actualQty: 28 },
-      { bookId: '2', expectedQty: 20, actualQty: 20 },
-      { bookId: '3', expectedQty: 8, actualQty: 5 },
-    ],
-  },
-];
-
 export default function Stocktake() {
-  const { books, categories, addStockMovement, updateBook, admin } = useStore();
-  const [orders, setOrders] = useState<StocktakeOrder[]>(initialOrders);
-  const [activeOrderId, setActiveOrderId] = useState<string | null>('st1');
+  const {
+    books,
+    categories,
+    stocktakeOrders,
+    admin,
+    createStocktakeOrder,
+    addStocktakeItem,
+    completeStocktakeOrder,
+    deleteStocktakeOrder,
+  } = useStore();
 
+  const [activeOrderId, setActiveOrderId] = useState<string | null>(null);
   const [isbn, setIsbn] = useState('');
   const [actualQty, setActualQty] = useState('');
   const [scanMessage, setScanMessage] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
@@ -72,144 +38,132 @@ export default function Stocktake() {
   const getBookInfo = (bookId: string) => books.find((b) => b.id === bookId);
 
   const activeOrder = useMemo(() => {
-    return orders.find((o) => o.id === activeOrderId) || null;
-  }, [orders, activeOrderId]);
+    return stocktakeOrders.find((o) => o.id === activeOrderId) || null;
+  }, [stocktakeOrders, activeOrderId]);
 
   const diffItems = useMemo(() => {
     if (!activeOrder) return [];
-    return activeOrder.items.filter((item) => item.expectedQty !== item.actualQty);
+    return activeOrder.items.filter((item) => item.diff !== 0);
   }, [activeOrder]);
 
-  const createNewOrder = () => {
-    const newOrder: StocktakeOrder = {
-      id: `st${Date.now()}`,
-      name: `${new Date().toLocaleDateString('zh-CN')} 盘点单`,
-      status: 'in_progress',
-      createdAt: new Date().toISOString(),
-      operatorName: admin?.name || '管理员',
-      items: [],
-    };
-    setOrders((prev) => [newOrder, ...prev]);
-    setActiveOrderId(newOrder.id);
+  const profitItems = useMemo(() => diffItems.filter((i) => i.diff > 0), [diffItems]);
+  const lossItems = useMemo(() => diffItems.filter((i) => i.diff < 0), [diffItems]);
+
+  const handleCreateOrder = () => {
+    const order = createStocktakeOrder();
+    setActiveOrderId(order.id);
+    showMessage('success', `已创建盘点单：${order.name}`);
   };
 
-  const completeOrder = (orderId: string) => {
-    const order = orders.find((o) => o.id === orderId);
-    if (!order) return;
-
-    order.items.forEach((item) => {
-      if (item.expectedQty !== item.actualQty) {
-        const diff = item.actualQty - item.expectedQty;
-        addStockMovement({
-          bookId: item.bookId,
-          type: 'adjust',
-          quantity: item.actualQty,
-          reason: `盘点调整 - ${order.name}, 差异: ${diff > 0 ? '+' : ''}${diff}`,
-          operatorId: admin?.id || '1',
-          operatorName: admin?.name || '管理员',
-        });
-      }
-    });
-
-    setOrders((prev) =>
-      prev.map((o) =>
-        o.id === orderId
-          ? { ...o, status: 'completed', completedAt: new Date().toISOString() }
-          : o
-      )
-    );
-  };
-
-  const deleteOrder = (orderId: string) => {
-    setOrders((prev) => prev.filter((o) => o.id !== orderId));
-    if (activeOrderId === orderId) {
-      setActiveOrderId(null);
+  const handleCompleteOrder = (orderId: string) => {
+    const order = stocktakeOrders.find((o) => o.id === orderId);
+    if (!order || order.items.length === 0) {
+      showMessage('error', '请先录入盘点数据');
+      return;
     }
+    const result = completeStocktakeOrder(orderId);
+    if (result) {
+      showMessage('success', `盘点完成！盘盈 ${result.totalProfit} 种，盘亏 ${result.totalLoss} 种，差异金额 ¥${result.totalDiffAmount.toFixed(2)}`);
+    }
+  };
+
+  const handleDeleteOrder = (orderId: string) => {
+    if (deleteStocktakeOrder(orderId)) {
+      if (activeOrderId === orderId) {
+        setActiveOrderId(null);
+      }
+      showMessage('info', '已删除盘点单');
+    } else {
+      showMessage('error', '无法删除已完成的盘点单');
+    }
+  };
+
+  const showMessage = (type: 'success' | 'error' | 'info', text: string) => {
+    setScanMessage({ type, text });
+    setTimeout(() => setScanMessage(null), 3000);
   };
 
   const handleScanOrLookup = () => {
     if (!activeOrder) {
-      setScanMessage({ type: 'error', text: '请先选择或创建盘点单' });
+      showMessage('error', '请先选择或创建盘点单');
       return;
     }
     if (!isbn.trim()) {
-      setScanMessage({ type: 'error', text: '请输入ISBN或扫码' });
+      showMessage('error', '请输入ISBN或扫码');
       return;
     }
-
     const book = books.find((b) => b.isbn === isbn.trim());
     if (!book) {
-      setScanMessage({ type: 'error', text: '未找到该图书' });
+      showMessage('error', '未找到该图书');
       return;
     }
-
-    setScanMessage({
-      type: 'success',
-      text: `已找到：${book.title}`,
-    });
+    showMessage('success', `已找到：${book.title}，账面库存：${book.stock}`);
   };
 
   const handleAddItem = () => {
     if (!activeOrder || !activeOrderId) return;
     if (!isbn.trim() || actualQty === '') {
-      setScanMessage({ type: 'error', text: '请填写完整信息' });
+      showMessage('error', '请填写完整信息');
       return;
     }
-
     const book = books.find((b) => b.isbn === isbn.trim());
     if (!book) {
-      setScanMessage({ type: 'error', text: '未找到该图书' });
+      showMessage('error', '未找到该图书');
       return;
     }
-
     const qty = parseInt(actualQty);
     if (isNaN(qty) || qty < 0) {
-      setScanMessage({ type: 'error', text: '请输入有效数量' });
+      showMessage('error', '请输入有效数量');
       return;
     }
-
     const existing = activeOrder.items.find((i) => i.bookId === book.id);
-    if (existing) {
-      setOrders((prev) =>
-        prev.map((o) =>
-          o.id === activeOrderId
-            ? {
-                ...o,
-                items: o.items.map((i) =>
-                  i.bookId === book.id ? { ...i, actualQty: qty } : i
-                ),
-              }
-            : o
-        )
-      );
-      setScanMessage({ type: 'success', text: `已更新：${book.title} 实盘数量` });
-    } else {
-      setOrders((prev) =>
-        prev.map((o) =>
-          o.id === activeOrderId
-            ? {
-                ...o,
-                items: [
-                  ...o.items,
-                  { bookId: book.id, expectedQty: book.stock, actualQty: qty },
-                ],
-              }
-            : o
-        )
-      );
-      setScanMessage({ type: 'success', text: `已添加：${book.title}` });
+    const success = addStocktakeItem(activeOrderId, book.id, qty);
+    if (success) {
+      const diff = qty - book.stock;
+      if (existing) {
+        showMessage('success', `已更新：${book.title} 实盘数量 ${qty}，差异 ${diff > 0 ? '+' : ''}${diff}`);
+      } else {
+        showMessage('success', `已添加：${book.title}，差异 ${diff > 0 ? '+' : ''}${diff}`);
+      }
+      setIsbn('');
+      setActualQty('');
     }
+  };
 
-    setIsbn('');
-    setActualQty('');
-    setTimeout(() => setScanMessage(null), 2500);
+  const handleExportReport = () => {
+    if (!activeOrder) return;
+    const header = ['图书', 'ISBN', '分类', '账面库存', '实盘数量', '差异', '差异金额'];
+    const rows = diffItems.map((item) => {
+      const book = getBookInfo(item.bookId);
+      const category = categories.find((c) => c.id === book?.categoryId)?.name || '-';
+      return [
+        item.bookTitle,
+        book?.isbn || '-',
+        category,
+        item.expectedQty.toString(),
+        item.actualQty.toString(),
+        item.diff > 0 ? `+${item.diff}` : item.diff.toString(),
+        `¥${(Math.abs(item.diff) * (book?.costPrice || 0)).toFixed(2)}`,
+      ];
+    });
+    const csv = [header, ...rows].map((row) => row.join(',')).join('\n');
+    const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `盘点差异报告_${activeOrder.name}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const formatDate = (iso: string) => {
     const d = new Date(iso);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
-      d.getDate()
-    ).padStart(2, '0')}`;
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+
+  const formatDateTime = (iso: string) => {
+    const d = new Date(iso);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   };
 
   const getCategoryName = (categoryId: string) => {
@@ -224,14 +178,36 @@ export default function Stocktake() {
             盘点管理
           </h1>
           <p className="text-sm text-ink-secondary mt-1">
-            创建盘点单，扫码录入实盘数据，生成差异报告
+            创建盘点单，扫码录入实盘数据，自动生成盘盈盘亏差异报告
           </p>
         </div>
-        <button className="btn-primary" onClick={createNewOrder}>
+        <button className="btn-primary" onClick={handleCreateOrder}>
           <Plus className="w-4 h-4" />
           新建盘点单
         </button>
       </div>
+
+      {activeOrder && activeOrder.status === 'in_progress' && (
+        <div className="card p-4 bg-primary/5 border-primary/20">
+          <div className="flex items-center gap-3">
+            <AlertCircle className="w-5 h-5 text-primary" />
+            <div>
+              <p className="font-medium text-primary">当前盘点：{activeOrder.name}</p>
+              <p className="text-sm text-ink-secondary">
+                已录入 {activeOrder.items.length} 种图书，差异 {diffItems.length} 种
+                {diffItems.length > 0 && `（盘盈 ${profitItems.length}，盘亏 ${lossItems.length}）`}
+              </p>
+            </div>
+            <button
+              className="btn-primary ml-auto"
+              onClick={() => handleCompleteOrder(activeOrder.id)}
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              完成盘点
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="space-y-4">
@@ -240,13 +216,13 @@ export default function Stocktake() {
               <ClipboardList className="w-5 h-5 text-primary" />
               盘点单列表
             </h3>
-            <div className="space-y-2">
-              {orders.length === 0 ? (
+            <div className="space-y-2 max-h-[600px] overflow-y-auto">
+              {stocktakeOrders.length === 0 ? (
                 <p className="text-sm text-ink-muted text-center py-6">
                   暂无盘点单，点击上方按钮创建
                 </p>
               ) : (
-                orders.map((order) => (
+                stocktakeOrders.map((order) => (
                   <div
                     key={order.id}
                     className={cn(
@@ -286,6 +262,9 @@ export default function Stocktake() {
                     <div className="flex items-center justify-between mt-2 pt-2 border-t border-border/50">
                       <span className="text-xs text-ink-secondary">
                         {order.items.length} 种图书
+                        {order.status === 'completed' && (
+                          <> · 差异 {order.totalProfit + order.totalLoss} 种</>
+                        )}
                       </span>
                       <div className="flex items-center gap-1">
                         {order.status === 'in_progress' && (
@@ -293,7 +272,7 @@ export default function Stocktake() {
                             className="p-1 rounded hover:bg-success/10 text-ink-muted hover:text-success transition-colors"
                             onClick={(e) => {
                               e.stopPropagation();
-                              completeOrder(order.id);
+                              handleCompleteOrder(order.id);
                             }}
                             title="完成盘点"
                           >
@@ -304,9 +283,10 @@ export default function Stocktake() {
                           className="p-1 rounded hover:bg-danger/10 text-ink-muted hover:text-danger transition-colors"
                           onClick={(e) => {
                             e.stopPropagation();
-                            deleteOrder(order.id);
+                            handleDeleteOrder(order.id);
                           }}
                           title="删除"
+                          disabled={order.status === 'completed'}
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -317,6 +297,37 @@ export default function Stocktake() {
               )}
             </div>
           </div>
+
+          {activeOrder && activeOrder.status === 'completed' && (
+            <div className="card p-4">
+              <h3 className="font-serif font-semibold text-ink-primary mb-3 flex items-center gap-2">
+                <CheckCircle2 className="w-5 h-5 text-success" />
+                盘点结果
+              </h3>
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-ink-secondary">完成时间</span>
+                  <span className="font-medium text-ink-primary">
+                    {activeOrder.completedAt ? formatDateTime(activeOrder.completedAt) : '-'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-ink-secondary">盘盈品种</span>
+                  <span className="font-semibold text-success">{activeOrder.totalProfit} 种</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-ink-secondary">盘亏品种</span>
+                  <span className="font-semibold text-danger">{activeOrder.totalLoss} 种</span>
+                </div>
+                <div className="flex items-center justify-between pt-2 border-t border-border">
+                  <span className="text-ink-secondary">差异总金额</span>
+                  <span className="font-semibold text-primary">
+                    ¥{activeOrder.totalDiffAmount.toFixed(2)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="lg:col-span-2 space-y-4">
@@ -359,6 +370,7 @@ export default function Stocktake() {
                           value={isbn}
                           onChange={(e) => setIsbn(e.target.value)}
                           onKeyDown={(e) => e.key === 'Enter' && handleAddItem()}
+                          autoFocus
                         />
                       </div>
                       <button className="btn-outline" onClick={handleScanOrLookup}>
@@ -417,9 +429,16 @@ export default function Stocktake() {
                       </p>
                       <p className="text-sm text-ink-secondary">
                         差异 <span className="font-semibold text-danger">{diffItems.length}</span> 种
+                        {diffItems.length > 0 && (
+                          <>
+                            （<span className="text-success">盘盈 {profitItems.length}</span>
+                            <span className="mx-1">/</span>
+                            <span className="text-danger">盘亏 {lossItems.length}</span>）
+                          </>
+                        )}
                       </p>
                     </div>
-                    <div className="max-h-48 overflow-y-auto border border-border rounded-lg">
+                    <div className="max-h-64 overflow-y-auto border border-border rounded-lg">
                       <table className="w-full">
                         <thead className="sticky top-0 bg-bg-warm">
                           <tr>
@@ -427,17 +446,17 @@ export default function Stocktake() {
                             <th className="th text-xs py-2 text-center">账面</th>
                             <th className="th text-xs py-2 text-center">实盘</th>
                             <th className="th text-xs py-2 text-center">差异</th>
+                            <th className="th text-xs py-2 text-right">金额</th>
                           </tr>
                         </thead>
                         <tbody>
                           {activeOrder.items.map((item) => {
                             const book = getBookInfo(item.bookId);
-                            const diff = item.actualQty - item.expectedQty;
                             return (
                               <tr key={item.bookId} className="hover:bg-bg-warm/30">
                                 <td className="td py-2">
-                                  <p className="text-sm font-medium text-ink-primary truncate max-w-[160px]">
-                                    {book?.title || '未知'}
+                                  <p className="text-sm font-medium text-ink-primary truncate max-w-[180px]">
+                                    {item.bookTitle}
                                   </p>
                                 </td>
                                 <td className="td py-2 text-center text-ink-secondary">
@@ -446,20 +465,30 @@ export default function Stocktake() {
                                 <td className="td py-2 text-center">
                                   <span className={cn(
                                     'font-medium',
-                                    diff !== 0 ? 'text-primary' : 'text-ink-primary'
+                                    item.diff !== 0 ? 'text-primary' : 'text-ink-primary'
                                   )}>
                                     {item.actualQty}
                                   </span>
                                 </td>
                                 <td className="td py-2 text-center">
-                                  {diff === 0 ? (
+                                  {item.diff === 0 ? (
                                     <CheckCircle2 className="w-4 h-4 text-success mx-auto" />
                                   ) : (
                                     <span className={cn(
                                       'font-semibold',
-                                      diff > 0 ? 'text-success' : 'text-danger'
+                                      item.diff > 0 ? 'text-success' : 'text-danger'
                                     )}>
-                                      {diff > 0 ? '+' : ''}{diff}
+                                      {item.diff > 0 ? '+' : ''}{item.diff}
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="td py-2 text-right">
+                                  {item.diff !== 0 && (
+                                    <span className={cn(
+                                      'text-sm font-medium',
+                                      item.diff > 0 ? 'text-success' : 'text-danger'
+                                    )}>
+                                      {item.diff > 0 ? '+' : '-'}¥{(Math.abs(item.diff) * (book?.costPrice || 0)).toFixed(2)}
                                     </span>
                                   )}
                                 </td>
@@ -479,7 +508,7 @@ export default function Stocktake() {
             <div className="px-6 py-4 border-b border-border bg-bg-warm/30 flex items-center justify-between">
               <h3 className="font-serif font-semibold text-ink-primary flex items-center gap-2">
                 <ArrowRightLeft className="w-5 h-5 text-warning" />
-                差异报告
+                盘盈盘亏差异报告
                 {activeOrder && diffItems.length > 0 && (
                   <span className="badge bg-danger/10 text-danger border border-danger/20 ml-2">
                     {diffItems.length} 项差异
@@ -487,8 +516,8 @@ export default function Stocktake() {
                 )}
               </h3>
               {activeOrder && diffItems.length > 0 && (
-                <button className="btn-outline text-sm py-1.5">
-                  <FileText className="w-4 h-4" />
+                <button className="btn-outline text-sm py-1.5" onClick={handleExportReport}>
+                  <Download className="w-4 h-4" />
                   导出报告
                 </button>
               )}
@@ -514,23 +543,29 @@ export default function Stocktake() {
                       <th className="th text-center">账面库存</th>
                       <th className="th text-center">实盘数量</th>
                       <th className="th text-center">差异数</th>
+                      <th className="th text-center">差异类型</th>
                       <th className="th text-right">差异金额</th>
                     </tr>
                   </thead>
                   <tbody>
                     {diffItems.map((item) => {
                       const book = getBookInfo(item.bookId);
-                      const diff = item.actualQty - item.expectedQty;
+                      const isProfit = item.diff > 0;
                       return (
                         <tr key={item.bookId} className="hover:bg-bg-warm/30">
                           <td className="td">
                             <div className="flex items-center gap-3">
-                              <div className="w-10 h-14 rounded bg-gradient-to-br from-warning/20 to-danger/10 flex items-center justify-center flex-shrink-0">
-                                <BookOpen className="w-5 h-5 text-warning" />
+                              <div className={cn(
+                                'w-10 h-14 rounded flex items-center justify-center flex-shrink-0',
+                                isProfit
+                                  ? 'bg-gradient-to-br from-success/20 to-success/10'
+                                  : 'bg-gradient-to-br from-danger/20 to-danger/10'
+                              )}>
+                                <BookOpen className={cn('w-5 h-5', isProfit ? 'text-success' : 'text-danger')} />
                               </div>
                               <div className="min-w-0">
                                 <p className="font-medium text-ink-primary truncate max-w-[180px]">
-                                  {book?.title || '未知图书'}
+                                  {item.bookTitle}
                                 </p>
                                 <p className="text-xs text-ink-muted font-mono">
                                   {book?.isbn || '-'}
@@ -551,22 +586,32 @@ export default function Stocktake() {
                             <span
                               className={cn(
                                 'font-semibold text-lg',
-                                diff > 0 ? 'text-success' : 'text-danger'
+                                isProfit ? 'text-success' : 'text-danger'
                               )}
                             >
-                              {diff > 0 ? '+' : ''}
-                              {diff}
+                              {isProfit ? '+' : ''}
+                              {item.diff}
+                            </span>
+                          </td>
+                          <td className="td text-center">
+                            <span className={cn(
+                              'badge',
+                              isProfit
+                                ? 'bg-success/10 text-success border-success/20'
+                                : 'bg-danger/10 text-danger border-danger/20'
+                            )}>
+                              {isProfit ? '盘盈' : '盘亏'}
                             </span>
                           </td>
                           <td className="td text-right">
                             <span
                               className={cn(
                                 'font-semibold',
-                                diff > 0 ? 'text-success' : 'text-danger'
+                                isProfit ? 'text-success' : 'text-danger'
                               )}
                             >
-                              {diff > 0 ? '+' : '-'}¥
-                              {(Math.abs(diff) * (book?.costPrice || 0)).toFixed(2)}
+                              {isProfit ? '+' : '-'}¥
+                              {(Math.abs(item.diff) * (book?.costPrice || 0)).toFixed(2)}
                             </span>
                           </td>
                         </tr>
@@ -583,34 +628,43 @@ export default function Stocktake() {
                   <div>
                     <span className="text-ink-secondary">盘盈：</span>
                     <span className="font-semibold text-success">
-                      {diffItems.filter((i) => i.actualQty > i.expectedQty).length} 种
+                      {profitItems.length} 种，¥{profitItems.reduce((sum, i) => sum + i.diff * (getBookInfo(i.bookId)?.costPrice || 0), 0).toFixed(2)}
                     </span>
                   </div>
                   <div>
                     <span className="text-ink-secondary">盘亏：</span>
                     <span className="font-semibold text-danger">
-                      {diffItems.filter((i) => i.actualQty < i.expectedQty).length} 种
+                      {lossItems.length} 种，¥{lossItems.reduce((sum, i) => sum + Math.abs(i.diff) * (getBookInfo(i.bookId)?.costPrice || 0), 0).toFixed(2)}
                     </span>
                   </div>
                   <div>
                     <span className="text-ink-secondary">差异总金额：</span>
                     <span className="font-semibold text-ink-primary">
-                      ¥
-                      {diffItems
-                        .reduce(
-                          (sum, i) =>
-                            sum +
-                            Math.abs(i.actualQty - i.expectedQty) *
-                              (getBookInfo(i.bookId)?.costPrice || 0),
-                          0
-                        )
-                        .toFixed(2)}
+                      ¥{diffItems.reduce((sum, i) => sum + Math.abs(i.diff) * (getBookInfo(i.bookId)?.costPrice || 0), 0).toFixed(2)}
                     </span>
                   </div>
                 </div>
               </div>
             )}
           </div>
+
+          {activeOrder && activeOrder.status === 'completed' && (
+            <div className="card p-4">
+              <h3 className="font-serif font-semibold text-ink-primary mb-3 flex items-center gap-2">
+                <FileText className="w-5 h-5 text-primary" />
+                库存调整记录
+              </h3>
+              <p className="text-sm text-ink-secondary mb-4">
+                盘点完成后，系统已自动生成库存调整记录并写入图书库存流水。
+              </p>
+              <div className="bg-bg-warm/50 rounded-lg p-4">
+                <p className="text-sm text-ink-primary">
+                  <span className="font-medium">调整说明：</span>
+                  盘盈图书已自动增加库存，盘亏图书已自动减少库存，所有调整均已记录在库存流水中，操作类型标注为"盘盈调整"或"盘亏调整"，操作人为 {activeOrder.operatorName}。
+                </p>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

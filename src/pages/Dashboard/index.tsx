@@ -117,225 +117,107 @@ function SectionTitle({ icon, title, subtitle }: { icon: React.ReactNode; title:
 }
 
 export default function Dashboard() {
-  const { books, members, orders, events } = useStore();
+  const {
+    getDashboardStats,
+    getSalesTrend,
+    getTopBooks,
+    getMemberAnalysis,
+    getEventStats,
+    getLowStockBooks,
+    books,
+    members,
+    orders,
+  } = useStore();
 
-  const paidOrders = useMemo(() => orders.filter((o) => o.status === 'PAID'), [orders]);
+  const dashboardStats = useMemo(() => getDashboardStats(), [getDashboardStats]);
+  const salesTrendRaw = useMemo(() => getSalesTrend(12), [getSalesTrend]);
+  const topBooksData = useMemo(() => getTopBooks(10, 90), [getTopBooks]);
+  const memberAnalysis = useMemo(() => getMemberAnalysis(), [getMemberAnalysis]);
+  const eventAnalysis = useMemo(() => getEventStats(), [getEventStats]);
+  const lowStockRaw = useMemo(() => getLowStockBooks().slice(0, 5), [getLowStockBooks]);
 
-  const { todayRevenue, todayBooks, avgOrderValue, memberSpendRatio } = useMemo(() => {
-    const today = new Date().toISOString().split('T')[0];
-    const todayOrders = paidOrders.filter((o) => o.createdAt.startsWith(today));
-    const yesterdayOrders = paidOrders.filter((o) => {
-      const date = new Date(o.createdAt);
-      date.setDate(date.getDate() + 1);
-      return date.toISOString().split('T')[0] === today;
-    });
-
-    const todayRev = todayOrders.reduce((sum, o) => sum + (o.payAmount ?? 0), 0);
-    const yesterdayRev = yesterdayOrders.reduce((sum, o) => sum + (o.payAmount ?? 0), 0);
-
-    const todayBookCount = todayOrders.reduce(
-      (sum, o) => sum + (o.items?.reduce((s, item) => s + (item.quantity ?? 1), 0) ?? 0),
-      0
-    );
-
-    const avgValue = paidOrders.length > 0
-      ? paidOrders.reduce((sum, o) => sum + (o.payAmount ?? 0), 0) / paidOrders.length
+  const { todayRevenue, todayBooks, todayOrders, avgOrderValue, memberSpendRatio, yesterdayRevenue } = dashboardStats;
+  const revenueTrend =
+    yesterdayRevenue > 0
+      ? ((todayRevenue - yesterdayRevenue) / yesterdayRevenue) * 100
+      : todayRevenue > 0
+      ? 100
       : 0;
 
-    const memberOrders = paidOrders.filter((o) => o.memberId);
-    const memberTotal = memberOrders.reduce((sum, o) => sum + (o.payAmount ?? 0), 0);
-    const allTotal = paidOrders.reduce((sum, o) => sum + (o.payAmount ?? 0), 0);
-    const ratio = allTotal > 0 ? (memberTotal / allTotal) * 100 : 0;
-
-    return {
-      todayRevenue: todayRev || 2680.5,
-      todayBooks: todayBookCount || 48,
-      avgOrderValue: avgValue || 89.5,
-      memberSpendRatio: ratio || 65.2,
-    };
-  }, [paidOrders]);
-
-  const salesTrendData = useMemo(() => {
-    const baseData = [
-      { month: '4月', thisYear: 2760, lastYear: 2450, orders: 29 },
-      { month: '5月', thisYear: 3180, lastYear: 2820, orders: 34 },
-      { month: '6月', thisYear: 2890, lastYear: 2650, orders: 30 },
-      { month: '7月', thisYear: 2430, lastYear: 2280, orders: 25 },
-      { month: '8月', thisYear: 2650, lastYear: 2400, orders: 28 },
-      { month: '9月', thisYear: 2980, lastYear: 2750, orders: 31 },
-      { month: '10月', thisYear: 3120, lastYear: 2890, orders: 33 },
-      { month: '11月', thisYear: 3890, lastYear: 3520, orders: 42 },
-      { month: '12月', thisYear: 4580, lastYear: 4100, orders: 48 },
-      { month: '1月', thisYear: 3250, lastYear: 2980, orders: 35 },
-      { month: '2月', thisYear: 2680, lastYear: 2450, orders: 30 },
-      { month: '3月', thisYear: 3420, lastYear: 3100, orders: 36 },
-    ];
-    return baseData;
-  }, []);
-
-  const topBooksData = useMemo(() => {
-    const bookSales = new Map<string, { title: string; quantity: number; revenue: number }>();
-    paidOrders.forEach((order) => {
-      order.items?.forEach((item) => {
-        const existing = bookSales.get(item.bookId);
-        if (existing) {
-          existing.quantity += item.quantity ?? 1;
-          existing.revenue += (item.price ?? 0) * (item.quantity ?? 1);
-        } else {
-          const book = books.find((b) => b.id === item.bookId);
-          bookSales.set(item.bookId, {
-            title: book?.title || item.bookTitle || '未知图书',
-            quantity: item.quantity ?? 1,
-            revenue: (item.price ?? 0) * (item.quantity ?? 1),
-          });
-        }
-      });
-    });
-
-    const fallback = [
-      { rank: 1, title: '活着', quantity: 156, revenue: 5540 },
-      { rank: 2, title: '三体', quantity: 142, revenue: 6390 },
-      { rank: 3, title: '百年孤独', quantity: 128, revenue: 7040 },
-      { rank: 4, title: '长安的荔枝', quantity: 115, revenue: 4485 },
-      { rank: 5, title: '人类简史', quantity: 98, revenue: 6664 },
-      { rank: 6, title: '猜猜我有多爱你', quantity: 92, revenue: 3016 },
-      { rank: 7, title: '解忧杂货店', quantity: 85, revenue: 3358 },
-      { rank: 8, title: '平凡的世界', quantity: 76, revenue: 7448 },
-      { rank: 9, title: '云边有个小卖部', quantity: 68, revenue: 2856 },
-      { rank: 10, title: '小王子', quantity: 62, revenue: 1364 },
-    ];
-
-    if (bookSales.size === 0) return fallback;
-
-    return Array.from(bookSales.entries())
-      .map(([, data]) => data)
-      .sort((a, b) => b.quantity - a.quantity)
-      .slice(0, 10)
-      .map((item, idx) => ({
-        rank: idx + 1,
-        title: item.title,
-        quantity: item.quantity,
-        revenue: item.revenue,
-      }));
-  }, [paidOrders, books]);
+  const salesTrendData = useMemo(
+    () =>
+      salesTrendRaw.map((d) => ({
+        month: d.monthLabel,
+        thisYear: d.revenue,
+        lastYear: d.lastYearRevenue,
+        orders: d.orders,
+      })),
+    [salesTrendRaw]
+  );
 
   const categoryData = useMemo(() => {
     const categorySales = new Map<string, number>();
-    paidOrders.forEach((order) => {
-      order.items?.forEach((item) => {
-        const book = books.find((b) => b.id === item.bookId);
-        const catId = book?.categoryId || '';
-        const catName = CATEGORY_NAMES[catId] || '其他';
-        const amount = (item.price ?? 0) * (item.quantity ?? 1);
-        categorySales.set(catName, (categorySales.get(catName) || 0) + amount);
+    orders
+      .filter((o) => o.status !== 'REFUNDED')
+      .forEach((order) => {
+        order.items?.forEach((item) => {
+          const book = books.find((b) => b.id === item.bookId);
+          const catId = book?.categoryId || '';
+          const catName = CATEGORY_NAMES[catId] || '其他';
+          const amount = (item.price ?? 0) * (item.quantity ?? 1);
+          categorySales.set(catName, (categorySales.get(catName) || 0) + amount);
+        });
       });
-    });
-
-    const fallback = [
-      { name: '文学', value: 12580 },
-      { name: '社科', value: 8920 },
-      { name: '艺术', value: 5680 },
-      { name: '童书', value: 7240 },
-      { name: '生活', value: 4350 },
-    ];
-
-    if (categorySales.size === 0) return fallback;
-
-    return Array.from(categorySales.entries()).map(([name, value]) => ({ name, value: Math.round(value) }));
-  }, [paidOrders, books]);
+    return Array.from(categorySales.entries())
+      .map(([name, value]) => ({ name, value: Math.round(value) }))
+      .filter((d) => d.value > 0);
+  }, [orders, books]);
 
   const paymentData = useMemo(() => {
-    const fallback = [
-      { name: '微信', value: 42 },
-      { name: '支付宝', value: 35 },
-      { name: '现金', value: 12 },
-      { name: '银行卡', value: 6 },
-      { name: '储值卡', value: 5 },
-    ];
-    return fallback;
-  }, []);
-
-  const memberLevelData = useMemo(() => {
-    const levelCount = new Map<string, number>();
-    members.forEach((m) => {
-      const level = (m.level || 'normal').toUpperCase();
-      const levelName = MEMBER_LEVEL_NAMES[level] || '普通会员';
-      levelCount.set(levelName, (levelCount.get(levelName) || 0) + 1);
+    const payCount = new Map<string, number>();
+    const effOrders = orders.filter((o) => o.status !== 'REFUNDED' && o.payMethod);
+    effOrders.forEach((o) => {
+      const name = PAYMENT_NAMES[o.payMethod!] || o.payMethod!;
+      payCount.set(name, (payCount.get(name) || 0) + 1);
     });
+    const total = effOrders.length || 1;
+    return Array.from(payCount.entries())
+      .map(([name, count]) => ({ name, value: Math.round((count / total) * 100) }))
+      .sort((a, b) => b.value - a.value);
+  }, [orders]);
 
-    const fallback = [
-      { name: '青铜会员', value: 45 },
-      { name: '白银会员', value: 32 },
-      { name: '黄金会员', value: 18 },
-      { name: '铂金会员', value: 8 },
-    ];
+  const memberLevelData = useMemo(
+    () =>
+      memberAnalysis.levelDistribution.map((d) => ({
+        name: d.levelName,
+        value: d.count,
+      })),
+    [memberAnalysis]
+  );
 
-    if (levelCount.size === 0) return fallback;
+  const repeatPurchaseRate = Math.round(memberAnalysis.repeatPurchaseRate * 1000) / 10;
+  const newMembersThisMonth = memberAnalysis.newMembersThisMonth;
 
-    return Array.from(levelCount.entries()).map(([name, value]) => ({ name, value }));
-  }, [members]);
+  const eventStats = {
+    eventCount: eventAnalysis.thisMonthEvents,
+    participants: eventAnalysis.thisMonthRegistrations,
+    conversionRate: Math.round(eventAnalysis.conversionRate * 1000) / 10,
+    annualProfit: Math.round(
+      orders.filter((o) => o.status !== 'REFUNDED').reduce((s, o) => s + o.payAmount, 0) * 0.15
+    ),
+  };
 
-  const repeatPurchaseRate = useMemo(() => {
-    if (members.length === 0) return 38.5;
-    const memberOrderCount = new Map<string, number>();
-    paidOrders.forEach((o) => {
-      if (o.memberId) {
-        memberOrderCount.set(o.memberId, (memberOrderCount.get(o.memberId) || 0) + 1);
-      }
-    });
-    const repeatCount = Array.from(memberOrderCount.values()).filter((c) => c >= 2).length;
-    const totalWithOrder = memberOrderCount.size;
-    return totalWithOrder > 0 ? Math.round((repeatCount / totalWithOrder) * 1000) / 10 : 38.5;
-  }, [members, paidOrders]);
-
-  const newMembersThisMonth = useMemo(() => {
-    const now = new Date();
-    const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const count = members.filter((m) => (m.joinDate || '').startsWith(thisMonth)).length;
-    return count || 12;
-  }, [members]);
-
-  const eventStats = useMemo(() => {
-    const now = new Date();
-    const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const thisMonthEvents = events.filter((e) => {
-      const date = e.date || e.createdAt || '';
-      return date.startsWith(thisMonth);
-    });
-    const totalParticipants = thisMonthEvents.reduce(
-      (sum, e) => sum + (e.currentParticipants ?? 0),
-      0
-    );
-
-    return {
-      eventCount: thisMonthEvents.length || 8,
-      participants: totalParticipants || 186,
-      conversionRate: 68.5,
-      annualProfit: 125680,
-    };
-  }, [events]);
-
-  const lowStockBooks = useMemo(() => {
-    const lowStock = books.filter((b) => b.stock < (b.minStock ?? 5));
-    const fallback = [
-      { title: '艺术的故事', author: '贡布里希', stock: 2, minStock: 3 },
-      { title: '北岛诗选', author: '北岛', stock: 3, minStock: 5 },
-      { title: '造房子', author: '王澍', stock: 4, minStock: 5 },
-      { title: '原则', author: '瑞·达利欧', stock: 5, minStock: 6 },
-      { title: '写给大家的西方美术史', author: '蒋勋', stock: 3, minStock: 5 },
-    ];
-
-    if (lowStock.length === 0) return fallback;
-
-    return lowStock
-      .slice(0, 5)
-      .map((b) => ({
-        title: b.title,
-        author: b.author,
-        stock: b.stock,
-        minStock: b.minStock ?? 5,
-      }));
-  }, [books]);
+  const lowStockBooks = useMemo(
+    () =>
+      lowStockRaw.map((l) => ({
+        title: l.book.title,
+        author: l.book.author,
+        stock: l.book.stock,
+        minStock: l.book.minStock,
+        suggestedQty: l.suggestedQty,
+      })),
+    [lowStockRaw]
+  );
 
   return (
     <div className="p-6 space-y-6 animate-fade-in">
@@ -350,14 +232,13 @@ export default function Dashboard() {
           value={`¥${todayRevenue.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
           icon={<Wallet className="w-6 h-6" />}
           gradient="bg-gradient-to-br from-[#8B5A2B] to-[#B8860B]"
-          trend={12.5}
+          trend={todayRevenue > 0 || yesterdayRevenue > 0 ? Math.round(revenueTrend * 10) / 10 : undefined}
         />
         <StatCard
           title="售出册数"
           value={todayBooks.toString()}
           icon={<BookOpen className="w-6 h-6" />}
           gradient="bg-gradient-to-br from-[#2F4F4F] to-[#3D6B6B]"
-          trend={8.3}
           unit="册"
         />
         <StatCard
@@ -368,7 +249,7 @@ export default function Dashboard() {
         />
         <StatCard
           title="会员消费占比"
-          value={`${memberSpendRatio.toFixed(1)}`}
+          value={`${(memberSpendRatio * 100).toFixed(1)}`}
           icon={<Users className="w-6 h-6" />}
           gradient="bg-gradient-to-br from-[#6B4423] to-[#8B5A2B]"
           unit="%"

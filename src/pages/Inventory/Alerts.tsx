@@ -9,47 +9,57 @@ import {
   CalendarClock,
   CheckCircle2,
   Loader2,
+  Download,
+  Filter,
+  Building2,
 } from 'lucide-react';
 import { useStore } from '@/store';
 import { cn } from '@/lib/utils';
 
 export default function Alerts() {
-  const { books, categories, suppliers } = useStore();
+  const {
+    books,
+    categories,
+    suppliers,
+    getLowStockBooks,
+    exportReplenishmentList,
+    getBookMovements,
+  } = useStore();
   const [generating, setGenerating] = useState(false);
   const [generated, setGenerated] = useState(false);
+  const [selectedSupplierId, setSelectedSupplierId] = useState<string>('all');
 
-  const alertBooks = useMemo(() => {
-    return books.filter((b) => b.stock <= (b.minStock || 5));
-  }, [books]);
+  const lowStockData = useMemo(() => {
+    return getLowStockBooks();
+  }, [getLowStockBooks]);
+
+  const filteredData = useMemo(() => {
+    if (selectedSupplierId === 'all') return lowStockData;
+    return lowStockData.filter((item) => item.book.supplierId === selectedSupplierId);
+  }, [lowStockData, selectedSupplierId]);
+
+  const alertBooks = useMemo(() => filteredData.map((d) => d.book), [filteredData]);
 
   const lowStockBooks = useMemo(() => {
-    return alertBooks.filter((b) => b.stock > 0 && b.stock <= (b.minStock || 5));
-  }, [alertBooks]);
+    return filteredData.filter((d) => d.book.stock > 0);
+  }, [filteredData]);
 
   const outOfStockBooks = useMemo(() => {
-    return alertBooks.filter((b) => b.stock === 0);
-  }, [alertBooks]);
+    return filteredData.filter((d) => d.book.stock === 0);
+  }, [filteredData]);
 
   const needRestockBooks = useMemo(() => {
-    return alertBooks.filter((b) => {
-      const suggestQty = Math.max((b.minStock || 5) * 2 - b.stock, 5);
-      return suggestQty > 0;
-    });
-  }, [alertBooks]);
+    return filteredData.filter((d) => d.suggestedQty > 0);
+  }, [filteredData]);
 
   const getCategoryName = (categoryId: string) => {
     return categories.find((c) => c.id === categoryId)?.name || '-';
   };
 
-  const getSuggestedQuantity = (stock: number, minStock: number) => {
-    return Math.max(minStock * 2 - stock, 5);
-  };
-
   const getLastPurchaseDate = (bookId: string) => {
-    const baseDate = new Date();
-    const daysAgo = (parseInt(bookId) || 1) * 7;
-    baseDate.setDate(baseDate.getDate() - daysAgo);
-    return baseDate.toISOString().split('T')[0];
+    const movements = getBookMovements(bookId);
+    const purchase = movements.find((m) => m.type === 'purchase_in');
+    return purchase ? purchase.createdAt.split('T')[0] : '-';
   };
 
   const handleGeneratePurchaseOrder = () => {
@@ -61,13 +71,28 @@ export default function Alerts() {
     }, 1500);
   };
 
+  const handleExportReplenishment = () => {
+    const csvContent = exportReplenishmentList(
+      selectedSupplierId === 'all' ? undefined : selectedSupplierId
+    );
+    const blob = new Blob(['\ufeff' + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    link.setAttribute('href', url);
+    link.setAttribute('download', `补货清单_${new Date().toISOString().split('T')[0]}.csv`);
+    link.style.visibility = 'hidden';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   const totalSuggestedQty = needRestockBooks.reduce(
-    (sum, b) => sum + getSuggestedQuantity(b.stock, b.minStock || 5),
+    (sum, item) => sum + item.suggestedQty,
     0
   );
 
   const totalEstimatedCost = needRestockBooks.reduce(
-    (sum, b) => sum + getSuggestedQuantity(b.stock, b.minStock || 5) * b.costPrice,
+    (sum, item) => sum + item.suggestedQty * item.book.costPrice,
     0
   );
 
@@ -79,34 +104,49 @@ export default function Alerts() {
             库存预警
           </h1>
           <p className="text-sm text-ink-secondary mt-1">
-            实时监控库存状态，及时发现缺货风险
+            实时监控库存状态，基于历史销售与供货周期智能计算补货建议
           </p>
         </div>
-        <button
-          className={cn(
-            'btn-primary',
-            (generating || needRestockBooks.length === 0) && 'opacity-50 cursor-not-allowed'
-          )}
-          onClick={handleGeneratePurchaseOrder}
-          disabled={generating || needRestockBooks.length === 0}
-        >
-          {generating ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              生成中...
-            </>
-          ) : generated ? (
-            <>
-              <CheckCircle2 className="w-4 h-4" />
-              生成成功
-            </>
-          ) : (
-            <>
-              <FileText className="w-4 h-4" />
-              一键生成采购单
-            </>
-          )}
-        </button>
+        <div className="flex items-center gap-3">
+          <button
+            className={cn(
+              'btn-secondary',
+              (generating || needRestockBooks.length === 0) &&
+                'opacity-50 cursor-not-allowed'
+            )}
+            onClick={handleExportReplenishment}
+            disabled={generating || needRestockBooks.length === 0}
+          >
+            <Download className="w-4 h-4" />
+            导出补货清单
+          </button>
+          <button
+            className={cn(
+              'btn-primary',
+              (generating || needRestockBooks.length === 0) &&
+                'opacity-50 cursor-not-allowed'
+            )}
+            onClick={handleGeneratePurchaseOrder}
+            disabled={generating || needRestockBooks.length === 0}
+          >
+            {generating ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                生成中...
+              </>
+            ) : generated ? (
+              <>
+                <CheckCircle2 className="w-4 h-4" />
+                生成成功
+              </>
+            ) : (
+              <>
+                <FileText className="w-4 h-4" />
+                一键生成采购单
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -175,6 +215,31 @@ export default function Alerts() {
         </div>
       )}
 
+      <div className="card p-4">
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="flex items-center gap-2">
+            <Filter className="w-4 h-4 text-ink-secondary" />
+            <span className="text-sm text-ink-secondary">筛选条件：</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Building2 className="w-4 h-4 text-ink-muted" />
+            <span className="text-sm text-ink-secondary">供应商：</span>
+            <select
+              className="input py-2 min-w-[180px]"
+              value={selectedSupplierId}
+              onChange={(e) => setSelectedSupplierId(e.target.value)}
+            >
+              <option value="all">全部供应商</option>
+              {suppliers.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </div>
+
       <div className="card overflow-hidden">
         <div className="px-6 py-4 border-b border-border bg-bg-warm/30">
           <h2 className="font-serif font-semibold text-ink-primary flex items-center gap-2">
@@ -187,18 +252,21 @@ export default function Alerts() {
             <thead>
               <tr>
                 <th className="th">图书信息</th>
+                <th className="th">供应商</th>
                 <th className="th text-center">当前库存</th>
                 <th className="th text-center">安全库存</th>
                 <th className="th text-center">差值</th>
+                <th className="th text-center">日均销量</th>
+                <th className="th text-center">预计断货天数</th>
                 <th className="th">上次采购时间</th>
                 <th className="th text-center">建议补货量</th>
                 <th className="th text-right">预估金额</th>
               </tr>
             </thead>
             <tbody>
-              {alertBooks.length === 0 ? (
+              {filteredData.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="td text-center py-16">
+                  <td colSpan={10} className="td text-center py-16">
                     <div className="flex flex-col items-center gap-3">
                       <CheckCircle2 className="w-14 h-14 text-success" />
                       <p className="text-ink-secondary">库存状态良好，暂无预警</p>
@@ -206,13 +274,9 @@ export default function Alerts() {
                   </td>
                 </tr>
               ) : (
-                alertBooks.map((book) => {
-                  const diff = book.stock - (book.minStock || 5);
-                  const suggestQty = getSuggestedQuantity(
-                    book.stock,
-                    book.minStock || 5
-                  );
-                  const estimatedCost = suggestQty * book.costPrice;
+                filteredData.map((item) => {
+                  const { book, shortage, suggestedQty, avgDailySales, estimatedDaysToOut, supplierName, supplyCycleDays } = item;
+                  const estimatedCost = suggestedQty * book.costPrice;
 
                   return (
                     <tr
@@ -249,6 +313,14 @@ export default function Alerts() {
                           </div>
                         </div>
                       </td>
+                      <td className="td">
+                        <div className="text-sm text-ink-primary">
+                          {supplierName}
+                        </div>
+                        <div className="text-xs text-ink-muted">
+                          供货周期 {supplyCycleDays} 天
+                        </div>
+                      </td>
                       <td className="td text-center">
                         <span
                           className={cn(
@@ -267,7 +339,23 @@ export default function Alerts() {
                         {book.minStock || 5}
                       </td>
                       <td className="td text-center">
-                        <span className="text-danger font-medium">{diff}</span>
+                        <span className="text-danger font-medium">{shortage}</span>
+                      </td>
+                      <td className="td text-center text-ink-secondary">
+                        {avgDailySales.toFixed(1)} 册
+                      </td>
+                      <td className="td text-center">
+                        {estimatedDaysToOut <= 0 ? (
+                          <span className="text-danger font-medium">已断货</span>
+                        ) : estimatedDaysToOut <= 7 ? (
+                          <span className="text-warning font-medium">
+                            {estimatedDaysToOut} 天
+                          </span>
+                        ) : (
+                          <span className="text-ink-secondary">
+                            {estimatedDaysToOut} 天
+                          </span>
+                        )}
                       </td>
                       <td className="td">
                         <div className="flex items-center gap-1.5 text-ink-secondary">
@@ -277,7 +365,7 @@ export default function Alerts() {
                       </td>
                       <td className="td text-center">
                         <span className="badge bg-primary/10 text-primary border border-primary/20 font-medium">
-                          +{suggestQty} 册
+                          +{suggestedQty} 册
                         </span>
                       </td>
                       <td className="td text-right font-semibold text-ink-primary">
@@ -291,11 +379,12 @@ export default function Alerts() {
           </table>
         </div>
 
-        {alertBooks.length > 0 && (
+        {filteredData.length > 0 && (
           <div className="px-6 py-4 border-t border-border bg-bg-warm/30">
             <div className="flex items-center justify-between">
               <p className="text-sm text-ink-secondary">
-                共 {alertBooks.length} 种预警图书
+                共 {filteredData.length} 种预警图书
+                {selectedSupplierId !== 'all' && '（已按供应商筛选）'}
               </p>
               <div className="flex items-center gap-6 text-sm">
                 <div>

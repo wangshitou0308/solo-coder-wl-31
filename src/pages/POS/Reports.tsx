@@ -26,36 +26,27 @@ import {
   Bar,
   Legend,
 } from 'recharts';
-import { useStore } from '@/store';
+import { useStore, PAYMENT_METHOD_LABELS } from '@/store';
 import { cn } from '@/lib/utils';
 
 type DateRange = 'today' | 'week' | 'month' | 'custom';
 
 const COLORS = ['#8B5A2B', '#B8860B', '#3D7A5A', '#2F4F4F', '#A94442', '#C77B3B'];
 
-const payMethodLabels: Record<string, string> = {
-  cash: '现金',
-  wechat: '微信',
-  alipay: '支付宝',
-  card: '银行卡',
-  stored: '储值卡',
-};
-
-const categoryLabels: Record<string, string> = {
-  '1': '文学小说',
-  '2': '人文社科',
-  '3': '经管励志',
-  '4': '科技科普',
-  '5': '生活艺术',
-  '6': '童书绘本',
-};
-
 export default function Reports() {
-  const { orders, books, members } = useStore();
+  const {
+    orders,
+    books,
+    members,
+    categories,
+    filterOrders,
+  } = useStore();
   const [dateRange, setDateRange] = useState<DateRange>('month');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [showDropdown, setShowDropdown] = useState(false);
+  const [selectedPayMethod, setSelectedPayMethod] = useState<string>('');
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
 
   const getDateRangeBounds = () => {
     const now = new Date();
@@ -86,23 +77,31 @@ export default function Reports() {
     return { start, end };
   };
 
-  const filteredOrders = useMemo(() => {
-    const { start, end } = getDateRangeBounds();
-    return orders.filter((o) => {
-      const orderDate = new Date(o.createdAt);
-      return orderDate >= start && orderDate <= end && o.status !== 'REFUNDED';
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orders, dateRange, customStart, customEnd]);
+  const { start: startDate, end: endDate } = getDateRangeBounds();
 
-  const refundedOrders = useMemo(() => {
-    const { start, end } = getDateRangeBounds();
-    return orders.filter((o) => {
-      const orderDate = new Date(o.createdAt);
-      return orderDate >= start && orderDate <= end && o.status === 'REFUNDED';
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orders, dateRange, customStart, customEnd]);
+  const filteredOrders = useMemo(
+    () =>
+      filterOrders({
+        startDate: dateRange !== 'custom' ? startDate.toISOString() : customStart || undefined,
+        endDate: dateRange !== 'custom' ? endDate.toISOString() : customEnd || undefined,
+        payMethod: selectedPayMethod || undefined,
+        categoryId: selectedCategoryId || undefined,
+        excludeRefunded: true,
+      }),
+    [filterOrders, dateRange, customStart, customEnd, selectedPayMethod, selectedCategoryId, startDate, endDate]
+  );
+
+  const refundedOrders = useMemo(
+    () =>
+      filterOrders({
+        startDate: dateRange !== 'custom' ? startDate.toISOString() : customStart || undefined,
+        endDate: dateRange !== 'custom' ? endDate.toISOString() : customEnd || undefined,
+        payMethod: selectedPayMethod || undefined,
+        categoryId: selectedCategoryId || undefined,
+        status: 'REFUNDED',
+      }),
+    [filterOrders, dateRange, customStart, customEnd, selectedPayMethod, selectedCategoryId, startDate, endDate]
+  );
 
   const stats = useMemo(() => {
     const totalRevenue = filteredOrders.reduce((sum, o) => sum + o.payAmount, 0);
@@ -142,18 +141,22 @@ export default function Reports() {
       order.items.forEach((item) => {
         const book = books.find((b) => b.id === item.bookId);
         if (book) {
-          const catName = categoryLabels[book.categoryId] || '其他';
+          const cat = categories.find((c) => c.id === book.categoryId);
+          const catName = cat?.name || '其他';
           catSales[catName] = (catSales[catName] || 0) + item.price * item.quantity;
         }
       });
     });
-    return Object.entries(catSales).map(([name, value]) => ({ name, value }));
-  }, [filteredOrders, books]);
+    return Object.entries(catSales)
+      .map(([name, value]) => ({ name, value: Math.round(value) }))
+      .filter((d) => d.value > 0);
+  }, [filteredOrders, books, categories]);
 
   const paymentMethodData = useMemo(() => {
     const pmCount: Record<string, number> = {};
     filteredOrders.forEach((order) => {
-      const label = payMethodLabels[order.payMethod] || order.payMethod;
+      if (!order.payMethod) return;
+      const label = PAYMENT_METHOD_LABELS[order.payMethod] || order.payMethod;
       pmCount[label] = (pmCount[label] || 0) + 1;
     });
     return Object.entries(pmCount).map(([name, count]) => ({ name, count }));
@@ -177,7 +180,7 @@ export default function Reports() {
           <p className="text-sm text-ink-muted mt-1">查看销售数据、趋势和分析</p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           {dateRange === 'custom' && (
             <div className="flex items-center gap-2">
               <input
@@ -195,6 +198,32 @@ export default function Reports() {
               />
             </div>
           )}
+
+          <select
+            value={selectedPayMethod}
+            onChange={(e) => setSelectedPayMethod(e.target.value)}
+            className="input w-auto"
+          >
+            <option value="">全部支付方式</option>
+            {Object.entries(PAYMENT_METHOD_LABELS).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={selectedCategoryId}
+            onChange={(e) => setSelectedCategoryId(e.target.value)}
+            className="input w-auto"
+          >
+            <option value="">全部图书分类</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
 
           <div className="relative">
             <button
@@ -241,36 +270,30 @@ export default function Reports() {
           value={`¥${stats.totalRevenue.toFixed(2)}`}
           icon={DollarSign}
           color="text-primary bg-primary/10"
-          trend="+12.5%"
         />
         <StatCard
           label="售出册数"
           value={stats.totalBooks.toString()}
           icon={Package}
           color="text-accent bg-accent/10"
-          trend="+8.3%"
         />
         <StatCard
           label="订单数"
           value={stats.orderCount.toString()}
           icon={ShoppingCart}
           color="text-secondary bg-secondary/10"
-          trend="+5.2%"
         />
         <StatCard
           label="客单价"
           value={`¥${stats.avgOrderValue.toFixed(2)}`}
           icon={TrendingUp}
           color="text-success bg-success/10"
-          trend="+3.1%"
         />
         <StatCard
           label="退款金额"
           value={`¥${stats.refundAmount.toFixed(2)}`}
           icon={RotateCcw}
           color="text-danger bg-danger/10"
-          trend="-2.4%"
-          isNegative
         />
       </div>
 
@@ -506,7 +529,9 @@ export default function Reports() {
                         </td>
                         <td className="td text-center">
                           <span className="badge bg-bg-warm text-ink-secondary">
-                            {payMethodLabels[order.payMethod] || order.payMethod}
+                            {order.payMethod
+                              ? PAYMENT_METHOD_LABELS[order.payMethod] || order.payMethod
+                              : '-'}
                           </span>
                         </td>
                         <td className="td text-center">
@@ -545,15 +570,11 @@ function StatCard({
   value,
   icon: Icon,
   color,
-  trend,
-  isNegative,
 }: {
   label: string;
   value: string;
   icon: React.ComponentType<{ className?: string }>;
   color: string;
-  trend: string;
-  isNegative?: boolean;
 }) {
   return (
     <div className="card p-5 hover:shadow-paper-lg transition-all duration-300 hover:-translate-y-0.5">
@@ -565,18 +586,6 @@ function StatCard({
         <div className={cn('w-11 h-11 rounded-xl flex items-center justify-center', color)}>
           <Icon className="w-5 h-5" />
         </div>
-      </div>
-      <div className="mt-3 flex items-center gap-1">
-        <span
-          className={cn(
-            'text-xs font-medium inline-flex items-center gap-0.5',
-            isNegative ? 'text-success' : 'text-success'
-          )}
-        >
-          <TrendingUp className="w-3 h-3" />
-          {trend}
-        </span>
-        <span className="text-xs text-ink-muted">较上期</span>
       </div>
     </div>
   );

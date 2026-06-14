@@ -14,20 +14,31 @@ import {
   ChevronLeft,
   ChevronRight,
   BookOpen,
+  X,
+  ArrowUpCircle,
+  ArrowDownCircle,
+  Clock,
+  User,
+  Hash,
+  FileText,
+  TrendingUp,
+  TrendingDown,
+  Minus,
 } from 'lucide-react';
-import { useStore } from '@/store';
+import { useStore, STOCK_MOVEMENT_TYPE_LABELS, STOCK_MOVEMENT_TYPE_CATEGORY, Book, StockMovement } from '@/store';
 import { cn } from '@/lib/utils';
 
 type StockStatus = 'all' | 'normal' | 'low' | 'out';
 
 export default function BookList() {
-  const { books, categories } = useStore();
+  const { books, categories, suppliers, getBookMovements } = useStore();
   const navigate = useNavigate();
 
   const [searchKeyword, setSearchKeyword] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [stockStatus, setStockStatus] = useState<StockStatus>('all');
   const [currentPage, setCurrentPage] = useState(1);
+  const [selectedBook, setSelectedBook] = useState<Book | null>(null);
   const pageSize = 10;
 
   const filteredBooks = useMemo(() => {
@@ -60,6 +71,11 @@ export default function BookList() {
     currentPage * pageSize
   );
 
+  const selectedBookMovements = useMemo(() => {
+    if (!selectedBook) return [];
+    return getBookMovements(selectedBook.id);
+  }, [selectedBook, getBookMovements]);
+
   const getStockBadge = (stock: number, minStock: number) => {
     if (stock === 0) {
       return (
@@ -85,9 +101,49 @@ export default function BookList() {
     return categories.find((c) => c.id === categoryId)?.name || '-';
   };
 
+  const getSupplierName = (supplierId: string) => {
+    return suppliers.find((s) => s.id === supplierId)?.name || '-';
+  };
+
   const generateShelfLocation = (categoryId: string, index: number) => {
     const prefix = categories.find((c) => c.id === categoryId)?.name?.charAt(0) || 'A';
     return `${prefix}-${String(Math.floor(index / 10) + 1).padStart(2, '0')}-${String((index % 10) + 1).padStart(2, '0')}`;
+  };
+
+  const getMovementIcon = (movement: StockMovement) => {
+    const category = STOCK_MOVEMENT_TYPE_CATEGORY[movement.type];
+    if (movement.type.startsWith('adjust_')) {
+      return <Hash className="w-4 h-4" />;
+    }
+    return category === 'in' ? (
+      <ArrowDownCircle className="w-4 h-4" />
+    ) : (
+      <ArrowUpCircle className="w-4 h-4" />
+    );
+  };
+
+  const getMovementColor = (movement: StockMovement) => {
+    const category = STOCK_MOVEMENT_TYPE_CATEGORY[movement.type];
+    if (movement.type.startsWith('adjust_')) return 'text-purple-500 bg-purple-50';
+    return category === 'in'
+      ? 'text-success bg-success/10'
+      : 'text-danger bg-danger/10';
+  };
+
+  const getQuantityDelta = (movement: StockMovement) => {
+    const category = STOCK_MOVEMENT_TYPE_CATEGORY[movement.type];
+    return category === 'in' ? `+${movement.quantity}` : `-${movement.quantity}`;
+  };
+
+  const getDeltaColor = (movement: StockMovement) => {
+    const category = STOCK_MOVEMENT_TYPE_CATEGORY[movement.type];
+    return category === 'in' ? 'text-success' : 'text-danger';
+  };
+
+  const getTrendIcon = (before: number, after: number) => {
+    if (after > before) return <TrendingUp className="w-3 h-3 text-success" />;
+    if (after < before) return <TrendingDown className="w-3 h-3 text-danger" />;
+    return <Minus className="w-3 h-3 text-ink-muted" />;
   };
 
   return (
@@ -201,7 +257,8 @@ export default function BookList() {
                 paginatedBooks.map((book, idx) => (
                   <tr
                     key={book.id}
-                    className="hover:bg-bg-warm/30 transition-colors"
+                    className="hover:bg-bg-warm/30 transition-colors cursor-pointer"
+                    onClick={() => setSelectedBook(book)}
                   >
                     <td className="td">
                       <div className="flex items-center gap-3">
@@ -251,7 +308,7 @@ export default function BookList() {
                       ¥{book.price.toFixed(2)}
                     </td>
                     <td className="td">{getStockBadge(book.stock, book.minStock || 5)}</td>
-                    <td className="td">
+                    <td className="td" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-center gap-1">
                         <button
                           className="p-1.5 rounded-lg hover:bg-bg-warm text-ink-secondary hover:text-primary transition-colors"
@@ -324,6 +381,180 @@ export default function BookList() {
           </div>
         )}
       </div>
+
+      {selectedBook && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <div
+            className="absolute inset-0 bg-ink-primary/30 backdrop-blur-sm"
+            onClick={() => setSelectedBook(null)}
+          />
+          <div className="relative w-full max-w-[560px] h-full bg-surface shadow-2xl animate-slide-in-right overflow-y-auto">
+            <div className="sticky top-0 z-10 bg-surface border-b border-border px-6 py-4 flex items-center justify-between">
+              <h2 className="text-lg font-serif font-semibold text-ink-primary">
+                图书详情
+              </h2>
+              <button
+                className="p-2 rounded-lg hover:bg-bg-warm text-ink-secondary transition-colors"
+                onClick={() => setSelectedBook(null)}
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-6">
+              <div className="flex gap-4">
+                <div className="w-24 h-32 rounded-lg bg-gradient-to-br from-primary/30 to-secondary/30 flex items-center justify-center shadow-paper flex-shrink-0">
+                  <BookOpen className="w-10 h-10 text-primary" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <h3 className="text-lg font-semibold text-ink-primary truncate">
+                    {selectedBook.title}
+                  </h3>
+                  <p className="text-sm text-ink-secondary mt-1">
+                    {selectedBook.author} · {selectedBook.publisher}
+                  </p>
+                  <p className="text-xs text-ink-muted font-mono mt-1">
+                    ISBN: {selectedBook.isbn}
+                  </p>
+                  <div className="flex items-center gap-2 mt-2">
+                    <span className="badge bg-bg-warm text-ink-secondary">
+                      {getCategoryName(selectedBook.categoryId)}
+                    </span>
+                    {getStockBadge(selectedBook.stock, selectedBook.minStock || 5)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="card p-4">
+                  <p className="text-xs text-ink-secondary">当前库存</p>
+                  <p className="text-2xl font-serif font-semibold text-ink-primary mt-1">
+                    {selectedBook.stock}
+                  </p>
+                  <p className="text-xs text-ink-muted mt-0.5">
+                    安全库存 {selectedBook.minStock || 5}
+                  </p>
+                </div>
+                <div className="card p-4">
+                  <p className="text-xs text-ink-secondary">售价 / 成本</p>
+                  <p className="text-2xl font-serif font-semibold text-ink-primary mt-1">
+                    ¥{selectedBook.price.toFixed(2)}
+                  </p>
+                  <p className="text-xs text-ink-muted mt-0.5">
+                    成本 ¥{selectedBook.costPrice.toFixed(2)}
+                  </p>
+                </div>
+                <div className="card p-4">
+                  <p className="text-xs text-ink-secondary">供应商</p>
+                  <p className="text-sm font-medium text-ink-primary mt-1">
+                    {getSupplierName(selectedBook.supplierId)}
+                  </p>
+                </div>
+                <div className="card p-4">
+                  <p className="text-xs text-ink-secondary">入库时间</p>
+                  <p className="text-sm font-medium text-ink-primary mt-1">
+                    {selectedBook.createdAt.split('T')[0]}
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-4">
+                  <h4 className="font-serif font-semibold text-ink-primary flex items-center gap-2">
+                    <Clock className="w-4 h-4 text-primary" />
+                    库存流水时间线
+                  </h4>
+                  <span className="text-xs text-ink-secondary">
+                    共 {selectedBookMovements.length} 条记录
+                  </span>
+                </div>
+
+                {selectedBookMovements.length === 0 ? (
+                  <div className="card p-8 text-center">
+                    <FileText className="w-10 h-10 text-ink-muted mx-auto mb-2" />
+                    <p className="text-sm text-ink-secondary">暂无库存变动记录</p>
+                  </div>
+                ) : (
+                  <div className="relative">
+                    <div className="absolute left-[15px] top-0 bottom-0 w-px bg-border" />
+                    <div className="space-y-4">
+                      {selectedBookMovements.map((movement) => (
+                        <div key={movement.id} className="relative pl-10">
+                          <div
+                            className={cn(
+                              'absolute left-0 top-1 w-8 h-8 rounded-full flex items-center justify-center border-2 border-surface',
+                              getMovementColor(movement)
+                            )}
+                          >
+                            {getMovementIcon(movement)}
+                          </div>
+                          <div className="card p-4 hover:shadow-lg transition-shadow">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="font-medium text-ink-primary">
+                                    {STOCK_MOVEMENT_TYPE_LABELS[movement.type]}
+                                  </span>
+                                  <span
+                                    className={cn(
+                                      'text-sm font-semibold',
+                                      getDeltaColor(movement)
+                                    )}
+                                  >
+                                    {getQuantityDelta(movement)}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-3 mt-2 text-xs text-ink-muted flex-wrap">
+                                  <span className="flex items-center gap-1">
+                                    <Clock className="w-3 h-3" />
+                                    {movement.createdAt.replace('T', ' ').slice(0, 19)}
+                                  </span>
+                                  <span className="flex items-center gap-1">
+                                    <User className="w-3 h-3" />
+                                    {movement.operatorName}
+                                  </span>
+                                  {movement.orderNo && (
+                                    <span className="flex items-center gap-1">
+                                      <Hash className="w-3 h-3" />
+                                      单号: {movement.orderNo}
+                                    </span>
+                                  )}
+                                </div>
+                                {movement.reason && (
+                                  <p className="text-xs text-ink-secondary mt-2 bg-bg-warm/50 px-2 py-1 rounded">
+                                    备注：{movement.reason}
+                                  </p>
+                                )}
+                              </div>
+                              <div className="text-right flex-shrink-0">
+                                <div className="text-xs text-ink-muted mb-1">
+                                  变动前
+                                </div>
+                                <div className="text-sm text-ink-secondary">
+                                  {movement.stockBefore} 册
+                                </div>
+                                <div className="flex items-center justify-end gap-1 my-1">
+                                  {getTrendIcon(movement.stockBefore, movement.stockAfter)}
+                                </div>
+                                <div className="text-xs text-ink-muted mb-1">
+                                  变动后
+                                </div>
+                                <div className="text-sm font-semibold text-ink-primary">
+                                  {movement.stockAfter} 册
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

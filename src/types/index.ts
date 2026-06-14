@@ -9,6 +9,7 @@ export interface Supplier {
   name: string;
   contact: string;
   phone: string;
+  supplyCycleDays?: number;
 }
 
 export interface Book {
@@ -30,18 +31,84 @@ export interface Book {
   createdAt: string;
 }
 
-export type InventoryMovementType = 'IN' | 'OUT' | 'RETURN' | 'DAMAGE';
+export type StockMovementType = 
+  | 'purchase_in'
+  | 'return_in'
+  | 'sales_out'
+  | 'damage_out'
+  | 'return_out'
+  | 'transfer_out'
+  | 'adjust_in'
+  | 'adjust_out';
+
+export const STOCK_MOVEMENT_TYPE_LABELS: Record<StockMovementType, string> = {
+  purchase_in: '采购入库',
+  return_in: '退货入库',
+  sales_out: '销售出库',
+  damage_out: '报损出库',
+  return_out: '退货出库',
+  transfer_out: '调拨出库',
+  adjust_in: '盘盈调整',
+  adjust_out: '盘亏调整',
+};
+
+export const STOCK_MOVEMENT_TYPE_CATEGORY: Record<StockMovementType, 'in' | 'out'> = {
+  purchase_in: 'in',
+  return_in: 'in',
+  sales_out: 'out',
+  damage_out: 'out',
+  return_out: 'out',
+  transfer_out: 'out',
+  adjust_in: 'in',
+  adjust_out: 'out',
+};
 
 export interface InventoryMovement {
   id: string;
   bookId: string;
-  type: InventoryMovementType;
+  type: StockMovementType;
   quantity: number;
   stockBefore: number;
   stockAfter: number;
   operator: string;
+  operatorId?: string;
   remark: string;
+  orderNo?: string;
   createdAt: string;
+}
+
+export interface StocktakeItem {
+  bookId: string;
+  bookTitle: string;
+  expectedQty: number;
+  actualQty: number;
+  diff: number;
+}
+
+export type StocktakeStatus = 'in_progress' | 'completed';
+
+export interface StocktakeOrder {
+  id: string;
+  name: string;
+  status: StocktakeStatus;
+  createdAt: string;
+  completedAt?: string;
+  items: StocktakeItem[];
+  operatorId: string;
+  operatorName: string;
+  totalProfit: number;
+  totalLoss: number;
+  totalDiffAmount: number;
+}
+
+export interface LowStockBook {
+  book: Book;
+  shortage: number;
+  suggestedQty: number;
+  avgDailySales: number;
+  estimatedDaysToOut: number;
+  supplierName: string;
+  supplyCycleDays: number;
 }
 
 export type MemberLevel = 'BRONZE' | 'SILVER' | 'GOLD' | 'PLATINUM';
@@ -179,4 +246,20 @@ export interface DashboardStats {
   todayBooks: number;
   avgOrderValue: number;
   memberSpendRatio: number;
+}
+
+export interface MemberAnalysis {
+  totalMembers: number;
+  levelDistribution: Array<{ level: string; count: number }>;
+  repeatPurchaseRate: number;
+  avgPurchaseFrequency: number;
+  totalConsumption: number;
+}
+
+export interface EventStats {
+  totalEvents: number;
+  totalRegistrations: number;
+  totalCheckins: number;
+  totalFeeRevenue: number;
+  conversionRate: number;
 }

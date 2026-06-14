@@ -47,7 +47,7 @@ interface ReturnItem {
 }
 
 export default function Returns() {
-  const { orders, books, addStockMovement, updateOrder } = useStore();
+  const { orders, books, refundOrder } = useStore();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [returnItems, setReturnItems] = useState<ReturnItem[]>([]);
@@ -107,26 +107,16 @@ export default function Returns() {
   const handleConfirmReturn = () => {
     if (!selectedOrder || !hasItemsToReturn || !returnReason) return;
 
-    returnItems.forEach((item) => {
-      if (item.returnQty > 0) {
-        addStockMovement({
-          bookId: item.bookId,
-          type: 'return',
-          quantity: item.returnQty,
-          reason: `退货: ${returnReasons.find((r) => r.id === returnReason)?.label}`,
-          operatorId: '1',
-          operatorName: '管理员',
-        });
-      }
-    });
+    const reasonLabel = returnReasons.find((r) => r.id === returnReason)?.label || '';
+    const itemsToRefund = returnItems
+      .filter((i) => i.returnQty > 0)
+      .map((i) => ({
+        bookId: i.bookId,
+        quantity: i.returnQty,
+        reason: `退货: ${reasonLabel}${returnNote ? ` - ${returnNote}` : ''}`,
+      }));
 
-    const allReturned = returnItems.every(
-      (item) => item.returnQty >= item.originalQty
-    );
-    updateOrder(selectedOrder.id, {
-      status: allReturned ? 'REFUNDED' : 'PARTIAL_REFUNDED',
-    });
-
+    refundOrder(selectedOrder.id, itemsToRefund);
     setShowSuccess(true);
   };
 
